@@ -1,13 +1,9 @@
 # SystemRDL Specifications — Planning Notes
 
-## Purpose
-- **Single Source of Truth:** SystemRDL 2.0 files in this directory will be the authoritative definition of the software-visible register map.
-- **Per-Peripheral Organization:** Each peripheral (`efuse`, `dma`, `mem_prot`, `spi`, `i2c`, `uart`) will have a clearly organized `.rdl` specification included from a top-level SoC address-map file.
-- **Automated Generation:** PeakRDL will compile these specifications into synchronized downstream artifacts under `rdl/generated/`:
-  - `cheader/` — Bare-metal C headers & struct overlays
-  - `regblock/` — Synthesizable SystemVerilog register blocks
-  - `uvm/` — UVM Register Abstraction Layer (RAL)
-  - `pyral/` — Python Register Access Layer (for bring-up CLI)
-- **Approval Gate:** Only register definitions jointly reviewed and approved by hardware (Hitansh) and software will be promoted to final `.rdl` specifications.
+## Architecture Rules
+- **Single Source of Truth:** SystemRDL 2.0 files in `rdl/specs/` will serve as the single authoritative definition of the register map.
+- **Per-Peripheral Structure:** Each peripheral (`efuse`, `mpu`, `dma`, `spi`, `i2c`, `uart`) will have its own register specification file.
+- **Automated Artifact Generation:** PeakRDL will compile these specifications into synchronized software-facing artifacts (`rdl/generated/cheader`, `rdl/generated/pyral`, `rdl/generated/uvm`, and `rdl/generated/regblock`).
+- **Joint Approval Gate:** Register definitions will only be finalized after joint hardware/software approval.
 
-> **Status:** Planning phase only. No final `.rdl` files are created yet.
+> **Status:** Planning phase only. No `.rdl` files are implemented on Day 2.
