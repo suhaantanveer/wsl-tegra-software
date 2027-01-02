@@ -1,40 +1,81 @@
-# Register Map Draft (Day 2 Provisional)
+# Register Map Draft v1.0 (Aligned to Hitansh Day 2 Spec)
 
-> **Status:** Provisional draft based on Hitansh's Day 1 handover. Unspecified offsets, bitfields, access types, and reset values are marked **TBD** and will not be finalized until jointly approved.
+> **Status:** `[PROPOSED — Draft v1.0]`. Ready to promote to SystemRDL 2.0 (`rdl/specs/`) once frozen on Day 3.  
+> **Access legend:** `RO` = Read-Only, `RW` = Read/Write, `W1S` = Write-1-to-Set, `W1C` = Write-1-to-Clear
 
-## 1. Provisional Address Map (**PROPOSED**)
-| Hardware Module | Proposed Base Address | Interface | Status |
+## 1. Address Map (`[PROPOSED]`, 4 KB windows)
+| Module | Address Range | Access | Notes |
 | :--- | :--- | :--- | :--- |
-| BootROM | `0x0000_0000` | Separate memory-read interface | PROPOSED |
-| eFuse | `0x4000_0000` | APB-like CSR bus | PROPOSED |
-| DMA | `0x4001_0000` | APB-like CSR bus (+ separate memory interface) | PROPOSED |
-| Memory protection | `0x4002_0000` | APB-like CSR bus | PROPOSED |
-| SPI | `0x4003_0000` | APB-like CSR bus | PROPOSED |
-| I2C | `0x4004_0000` | APB-like CSR bus | PROPOSED |
-| UART | `0x4005_0000` | APB-like CSR bus | PROPOSED |
+| BootROM | `0x0000_0000` – `0x0000_0FFF` | RO | First 256 words (1 KB) active |
+| eFuse | `0x0000_1000` – `0x0000_1FFF` | RO / OTP | Restricted once locked |
+| MPU Registers | `0x0000_2000` – `0x0000_2FFF` | RW | Memory Protection Unit |
+| DMA Controller | `0x0000_3000` – `0x0000_3FFF` | RW | Word transfer engine |
+| SPI Controller | `0x0000_4000` – `0x0000_4FFF` | RW | Mode 0, 8-bit |
+| I2C Controller | `0x0000_5000` – `0x0000_5FFF` | RW | 7-bit single-byte master |
+| UART Controller | `0x0000_6000` – `0x0000_6FFF` | RW | 8N1 debug/console |
+| Scratchpad SRAM | `0x0001_0000` – `0x0001_0FFF` | RW | 4 KB (low RW, high protected for MPU) |
+| Unmapped | All other addresses | — | Returns `0x0000_0000`, `pslverr=1` |
 
 ---
 
 ## 2. BootROM (`0x0000_0000`)
-- **Interface:** Separate **memory-read interface** (read-only instruction/data fetch).
-- **CSRs:** None defined; exact ROM size and wait-state behavior **TBD**.
+| Offset | Name | Access | Reset | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x000..0x3FC` | `ROM_WORD[0..255]` | RO | Preloaded | 256×32-bit words. Writes ignored + `pslverr=1`. |
 
----
+## 3. eFuse (`0x0000_1000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `EFUSE_DATA0` | RW* | `0x0000_0000` | Config word 0 (*RO once `EFUSE_LOCK[0]=1`) |
+| `0x04` | `EFUSE_DATA1` | RW* | `0x0000_0000` | Config word 1 (*RO once `EFUSE_LOCK[1]=1`) |
+| `0x08` | `EFUSE_DATA2` | RW* | `0x0000_0000` | Config word 2 (*RO once `EFUSE_LOCK[2]=1`) |
+| `0x0C` | `EFUSE_DATA3` | RW* | `0x0000_0000` | Config word 3 (*RO once `EFUSE_LOCK[3]=1`) |
+| `0x10` | `EFUSE_LOCK` | W1S | `0x0000_0000` | `[3:0]` permanently lock `DATA0..3` until reset |
+| `0x14` | `EFUSE_STATUS` | RO | `0x0000_0000` | `[0]` `prog_err` (sticky error on locked write attempt) |
 
-## 3. DMA Controller (`0x4001_0000`) — **PROPOSED**
-| Offset | Register | Purpose | Fields / Access / Reset |
-| :--- | :--- | :--- | :--- |
-| `0x00` | `DMA_SRC` | Source address | TBD |
-| `0x04` | `DMA_DST` | Destination address | TBD |
-| `0x08` | `DMA_LEN` | Transfer length | TBD |
-| `0x0C` | `DMA_CTRL` | Start/stop control | TBD |
-| `0x10` | `DMA_STATUS` | Completion/error status | TBD |
+## 4. Memory Protection Unit — MPU (`0x0000_2000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `MPU_CTRL` | RW | `0x0000_0001` | `[0]` `enable` (`1`=enabled) |
+| `0x04` | `MPU_REGION0_PERM` | RW | `0x0000_0001` | BootROM: `[0]=R(1)`, `[1]=W(0)` |
+| `0x08` | `MPU_REGION1_PERM` | RW | `0x0000_0003` | SRAM low (`0x10000–0x107FF`): `[0]=R(1)`, `[1]=W(1)` |
+| `0x0C` | `MPU_REGION2_PERM` | RW | `0x0000_0001` | SRAM high (`0x10800–0x10FFF`): `[0]=R(1)`, `[1]=W(0)` |
+| `0x10` | `MPU_VIOL_STATUS` | RO/W1C | `0x0000_0000` | `[0]` `viol_detected` (write 1 to clear) |
+| `0x14` | `MPU_VIOL_ADDR` | RO | `0x0000_0000` | Captures address of last blocked access |
 
----
+## 5. DMA Controller (`0x0000_3000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `DMA_SRC_ADDR` | RW | `0x0000_0000` | Source address (word-aligned) |
+| `0x04` | `DMA_DST_ADDR` | RW | `0x0000_0000` | Destination address (word-aligned) |
+| `0x08` | `DMA_LENGTH` | RW | `0x0000_0000` | Transfer count in 32-bit words |
+| `0x0C` | `DMA_CTRL` | RW | `0x0000_0000` | `[0]` `start` (self-clearing), `[1]` `irq_en` |
+| `0x10` | `DMA_STATUS` | RO/W1C | `0x0000_0000` | `[0]` `busy` (RO), `[1]` `done` (W1C), `[2]` `err` (W1C) |
 
-## 4. Other Peripherals (Essential Register Categories — Offsets, Fields, Reset **TBD**)
-- **eFuse (`0x4000_0000`):** Key hash / fuse data readout, security-enable / lock flags, anti-rollback counter, ROM-patch override vectors, fault/error status. *(Offsets, fields, access types, reset values: **TBD**)*
-- **Memory Protection (`0x4002_0000`):** Protected region base/bound configuration, enable/lock controls, violation address/source capture, fault status. *(Offsets, fields, access types, reset values: **TBD**)*
-- **SPI (`0x4003_0000`):** Control/config (clock divider, mode, CS), TX/RX data, status (busy, FIFO full/empty), interrupt enable/status. *(Offsets, fields, access types, reset values: **TBD**)*
-- **I2C (`0x4004_0000`):** Control/config (prescaler, enable), target address, command/TX/RX data, status (busy, ACK/NACK, arbitration), interrupt enable/status. *(Offsets, fields, access types, reset values: **TBD**)*
-- **UART (`0x4005_0000`):** Baud/line config (115200 8N1 target), TX/RX data, status (TX ready, RX valid, framing/overrun error), interrupt enable/status. *(Offsets, fields, access types, reset values: **TBD**)*
+## 6. SPI Controller (`0x0000_4000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `SPI_CTRL` | RW | `0x0000_0000` | `[0]` `start`, `[1]` `cpol`, `[2]` `cpha` |
+| `0x04` | `SPI_STATUS` | RO | `0x0000_0000` | `[0]` `busy`, `[1]` `done` |
+| `0x08` | `SPI_TX_DATA` | RW | `0x0000_0000` | `[7:0]` TX byte |
+| `0x0C` | `SPI_RX_DATA` | RO | `0x0000_0000` | `[7:0]` RX byte |
+| `0x10` | `SPI_CLK_DIV` | RW | `0x0000_0004` | SCLK divider |
+
+## 7. I2C Controller (`0x0000_5000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `I2C_CTRL` | RW | `0x0000_0000` | `[0]` `start`, `[1]` `rw` (`0`=Write, `1`=Read) |
+| `0x04` | `I2C_STATUS` | RO | `0x0000_0000` | `[0]` `busy`, `[1]` `done`, `[2]` `nack_err` |
+| `0x08` | `I2C_SLAVE_ADDR` | RW | `0x0000_0000` | `[6:0]` 7-bit slave address |
+| `0x0C` | `I2C_TX_DATA` | RW | `0x0000_0000` | `[7:0]` TX byte |
+| `0x10` | `I2C_RX_DATA` | RO | `0x0000_0000` | `[7:0]` RX byte |
+| `0x14` | `I2C_CLK_DIV` | RW | `0x0000_0010` | SCL divider |
+
+## 8. UART Controller (`0x0000_6000`)
+| Offset | Name | Access | Reset | Fields / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x00` | `UART_CTRL` | RW | `0x0000_0000` | `[0]` `tx_start`, `[1]` `rx_en`, `[2]` `loopback_en` |
+| `0x04` | `UART_STATUS` | RO | `0x0000_0000` | `[0]` `tx_busy`, `[1]` `rx_valid`, `[2]` `frame_err` |
+| `0x08` | `UART_TX_DATA` | RW | `0x0000_0000` | `[7:0]` TX byte |
+| `0x0C` | `UART_RX_DATA` | RO | `0x0000_0000` | `[7:0]` RX byte |
+| `0x10` | `UART_BAUD_DIV` | RW | `0x0000_0010` | Clocks per bit |
